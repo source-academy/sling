@@ -8,7 +8,7 @@
 #include "sling_sinter.h"
 
 struct sling_message_display *sling_sinter_value_to_message(sinter_value_t *value, size_t *message_size) {
-  // TODO handle array
+  // TODO(#31) handle array
   const size_t extra_size = value->type == sinter_type_string ? strlen(value->string_value) + 1 : 0;
   const size_t message_len = sizeof(struct sling_message_display) + extra_size;
   struct sling_message_display *payload = malloc(message_len);
@@ -34,7 +34,7 @@ struct sling_message_display *sling_sinter_value_to_message(sinter_value_t *valu
     break;
   }
   case sinter_type_array:
-    // TODO
+    // TODO(#31)
     break;
   case sinter_type_null:
   case sinter_type_undefined:

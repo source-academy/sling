@@ -240,7 +240,7 @@ static void on_message(struct mosquitto *mosq, void *obj, const struct mosquitto
     send_status();
     break;
   case 'i': // input
-    // TODO
+    // TODO(#31)
     break;
   }
 }
@@ -474,7 +474,7 @@ static int main_loop(void) {
           // do nothing, just clear it
         }
         while (waitpid(-1, NULL, WNOHANG) > 0) {
-          // TODO check the pid perhaps
+          // TODO(#33) check the pid perhaps
           // (now we just clean up the child i guess)
         }
         close(config.ipcfd);

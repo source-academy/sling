@@ -1,7 +1,7 @@
 import { serialise, SerialiserEntry } from './serialiser';
 
 function flip<T extends string>(o: Record<T, number>): Record<number, T | undefined> {
-  // TODO fixme
+  // TODO(#32) fixme
   // eslint-disable-next-line @typescript-eslint/no-unsafe-return
   return Object.fromEntries(Object.entries(o).map(([k, v]) => [v, k]));
 }
