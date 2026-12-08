@@ -24,7 +24,8 @@
 
 #define eprintf(...) fprintf(stderr, __VA_ARGS__)
 
-#define FILENAME_LEN 64
+// The longest path built from MOTORS_DIR or SENSORS_DIR and a directory entry (at most 255 bytes), plus a property name.
+#define FILENAME_LEN 320
 #define PROPNAME_LEN 12
 #define MOTORS_DIR "/sys/class/tacho-motor/"
 #define SENSORS_DIR "/sys/class/lego-sensor/"
