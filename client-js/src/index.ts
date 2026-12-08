@@ -1,15 +1,16 @@
+import { connect as mqttConnect, MqttClient } from 'mqtt';
 import { TypedEmitter } from 'tiny-typed-emitter';
-import { MqttClient, connect as mqttConnect } from 'mqtt';
 import {
-  slingDeviceMessageTypes,
   deserialiseMqttMessage,
+  serialiseMqttMessage,
+  slingDeviceMessageTypes,
+  SlingDisplayFlushMessage,
+  SlingDisplayMessageType,
   SlingMessage,
   SlingMessageType,
-  serialiseMqttMessage,
-  SlingOptionalIdMessage,
+  SlingMonitorNonFlushMessage,
   SlingNonFlushDisplayMessage,
-  SlingDisplayFlushMessage,
-  SlingDisplayMessageType
+  SlingOptionalIdMessage
 } from './slingProtocol';
 
 export interface SlingClientOptions {
@@ -34,6 +35,7 @@ export interface SlingClientEvents {
   error: (error: Error) => void;
   message: (message: SlingMessage) => void;
   statusChange: (isRunning: boolean) => void;
+  monitor: (data: string[]) => void;
   prompt: (prompt: string) => void;
   promptDismiss: () => void;
   display: (
@@ -51,11 +53,16 @@ export class SlingClient extends TypedEmitter<SlingClientEvents> {
     prompt?: string;
   };
   private _lastProcessedMessageId?: number;
+  // The first message id seen since the client last synchronised with the device (on
+  // subscribing, or on a new hello). Earlier ids were never delivered to this client.
+  private _firstObservedMessageId?: number;
   private _queuedMessages = new Map<number, SlingMessage>();
   private _seenHellos = new Set<number>();
 
   private readonly _displayBuffer = new Map<number, SlingNonFlushDisplayMessage>();
   private readonly _queuedFlushes = new Set<SlingDisplayFlushMessage>();
+
+  private _monitorData: string[] = [];
 
   constructor(options: SlingClientOptions) {
     super();
@@ -117,6 +124,16 @@ export class SlingClient extends TypedEmitter<SlingClientEvents> {
     if (!this._mqttClient) {
       return;
     }
+    // While unsubscribed the device keeps sending background (monitor) messages, which use
+    // up message ids this client never receives. Forget the old baseline and anything
+    // waiting for ids that will not arrive, and take the first message after subscribing
+    // as the new baseline.
+    this._lastProcessedMessageId = undefined;
+    this._firstObservedMessageId = undefined;
+    this._queuedMessages.clear();
+    this._displayBuffer.clear();
+    this._queuedFlushes.clear();
+    this._monitorData = [];
     this._mqttClient.subscribe(
       slingDeviceMessageTypes.map((type) => `${this.options.deviceId}/${type}`),
       { qos: 1 },
@@ -135,6 +152,7 @@ export class SlingClient extends TypedEmitter<SlingClientEvents> {
     if (message.type === 'hello' && !this._seenHellos.has(message.nonce)) {
       this._seenHellos.add(message.nonce);
       this._lastProcessedMessageId = 0;
+      this._firstObservedMessageId = 0;
       return;
     }
 
@@ -161,6 +179,9 @@ export class SlingClient extends TypedEmitter<SlingClientEvents> {
   }
 
   private _processMessage(message: SlingMessage): void {
+    if (this._lastProcessedMessageId === undefined) {
+      this._firstObservedMessageId = message.id;
+    }
     this._lastProcessedMessageId = message.id;
     switch (message.type) {
       case SlingMessageType.STATUS: {
@@ -181,6 +202,20 @@ export class SlingClient extends TypedEmitter<SlingClientEvents> {
         } else if (this._deviceStatus.prompt) {
           this._deviceStatus.prompt = undefined;
           this.emit('promptDismiss');
+        }
+        break;
+      }
+
+      case SlingMessageType.MONITOR: {
+        if (message.isFlush) {
+          if (this._monitorData.length === 4) {
+            // Only emit update when message is complete
+            this.emit('monitor', this._monitorData);
+          }
+          this._monitorData = [];
+        } else {
+          const msg = message as SlingMonitorNonFlushMessage;
+          this._monitorData.push(msg.data);
         }
         break;
       }
@@ -207,11 +242,28 @@ export class SlingClient extends TypedEmitter<SlingClientEvents> {
 
   private _attemptFlush(flush: SlingDisplayFlushMessage): void {
     const maxId = flush.endingId;
+    if (
+      this._firstObservedMessageId !== undefined &&
+      flush.startingId < this._firstObservedMessageId
+    ) {
+      // The client subscribed in the middle of this output, so the first chunks were never
+      // received. Drop it rather than emit a truncated message or wait for them forever.
+      this._queuedFlushes.delete(flush);
+      for (let i = flush.startingId; i < maxId; ++i) {
+        this._displayBuffer.delete(i);
+      }
+      return;
+    }
     const messageParts = [];
     let displayType: SlingDisplayMessageType | undefined;
     for (let i = flush.startingId; i < maxId; ++i) {
       const displayMessage = this._displayBuffer.get(i);
       if (!displayMessage) {
+        if (this._lastProcessedMessageId !== undefined && i <= this._lastProcessedMessageId) {
+          // Messages are processed in order, so an id that is already behind us and has no
+          // display chunk belongs to another message type (e.g. monitor) sent in between.
+          continue;
+        }
         return;
       }
       if (displayType && displayType !== displayMessage.displayType) {
