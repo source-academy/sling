@@ -1,5 +1,7 @@
 # Sling
 
+Documentation: <https://docs.sourceacademy.org>.
+
 SVML interpreter link &rarr; Sinter link &rarr; Slink &rarr; Sling.
 
 A sling is also something used to launch small objects... so, we use a sling to
