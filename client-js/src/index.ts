@@ -267,16 +267,16 @@ export class SlingClient extends TypedEmitter<SlingClientEvents> {
         return;
       }
       if (displayType && displayType !== displayMessage.displayType) {
-        // TODO handle this somehow
+        // TODO(#32) handle this somehow
       } else if (!displayType) {
         displayType = displayMessage.displayType;
       }
       messageParts.push(displayMessage.value);
     }
 
-    // TODO tighten the types here so the last 2 clauses are not needed
+    // TODO(#32) tighten the types here so the last 2 clauses are not needed
     if (!displayType || displayType === 'flush' || displayType === 'response') {
-      // TODO should not happen
+      // TODO(#32) should not happen
       return;
     }
 
